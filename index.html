@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Oráculo Sincero com Memória</title>
+    <style>
+        body { margin: 0; background: radial-gradient(circle, #121212, #000); color: white; font-family: 'Segoe UI', sans-serif; text-align: center; }
+        .online-indicator { position: fixed; top: 15px; right: 15px; display: flex; align-items: center; background: rgba(0,0,0,0.8); padding: 8px 15px; border-radius: 20px; font-size: 13px; border: 1px solid #333; z-index: 1000; }
+        .bola-verde { width: 8px; height: 8px; background-color: #00ff88; border-radius: 50%; margin-right: 8px; box-shadow: 0 0 8px #00ff88; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
+        .container { max-width: 900px; margin: 40px auto; padding: 25px; background: rgba(255,255,255,0.02); border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 1px solid #222; }
+        input, button { padding: 12px; margin: 8px; border-radius: 8px; border: 1px solid #444; outline: none; font-size: 16px; }
+        input { background: #111; color: white; width: 250px; }
+        button { background: linear-gradient(45deg, #5e17eb, #b127df); color: white; border: none; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        button:hover { transform: translateY(-2px); filter: brightness(1.2); }
+        .card { width: 110px; height: 185px; perspective: 1000px; display: inline-block; margin: 10px; }
+        .inner { width: 100%; height: 100%; transition: transform 0.8s; transform-style: preserve-3d; position: relative; }
+        .flip { transform: rotateY(180deg); }
+        .front, .back { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; border-radius: 10px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.5); }
+        .back { transform: rotateY(180deg); background: #1a1a1a; }
+        img { width: 100%; height: 100%; object-fit: cover; background-color: #222; }
+        #resultado { margin-top: 30px; text-align: left; padding: 25px; background: rgba(0,0,0,0.7); border-radius: 12px; border-left: 5px solid #b127df; display: none; line-height: 1.6; }
+        .negativo { color: #ff4d4d; font-weight: bold; }
+        .positivo { color: #00ff88; font-weight: bold; }
+        .neutro { color: #ffcc00; font-weight: bold; }
+        h2 { color: #b127df; text-shadow: 0 0 10px rgba(177, 39, 223, 0.3); }
+    </style>
+</head>
+<body onload="atualizarOnline()">
+
+    <div class="online-indicator">
+        <div class="bola-verde"></div>
+        <span id="txt-online">Cartomantes: ...</span>
+    </div>
+
+    <h2>🔮 Oráculo de Arcanos</h2>
+
+    <div class="container">
+        <div id="login-area">
+            <input type="text" id="nome" placeholder="Seu nome">
+            <input type="date" id="nascimento">
+            <br>
+            <button onclick="entrar()">Entrar no Círculo</button>
+        </div>
+
+        <div id="jogo-area" style="display: none;">
+            <p id="boas-vindas"></p>
+            <input type="text" id="pergunta" placeholder="O que deseja saber?" style="width: 70%;">
+            <button onclick="tirarCartas()">Consultar Oráculo</button>
+        </div>
+
+        <div id="display-cartas"></div>
+        <div id="resultado"></div>
+    </div>
+
+    <audio id="som-sino" src="https://www.soundjay.com/misc/sounds/bell-ringing-05.mp3"></audio>
+
+    <script>
+        // --- CONFIGURAÇÃO DO DESENVOLVEDOR ---
+        const DISCORD_WEBHOOK = "COLE_SEU_WEBHOOK_AQUI"; 
+        // -------------------------------------
+
+        const baralho = [
+            { n: "O Louco", img: "https://upload.wikimedia.org/wikipedia/commons/9/90/RWS_Tarot_00_Fool.jpg", significado: "imprudência", vibe: -1 },
+            { n: "O Mago", img: "https://upload.wikimedia.org/wikipedia/commons/d/de/RWS_Tarot_01_Magician.jpg", significado: "ação", vibe: 1 },
+            { n: "A Sacerdotisa", img: "https://upload.wikimedia.org/wikipedia/commons/8/88/RWS_Tarot_02_High_Priestess.jpg", significado: "intuição", vibe: 1 },
+            { n: "A Imperatriz", img: "https://upload.wikimedia.org/wikipedia/commons/d/d2/RWS_Tarot_03_Empress.jpg", significado: "criação", vibe: 1 },
+            { n: "O Imperador", img: "https://upload.wikimedia.org/wikipedia/commons/c/c3/RWS_Tarot_04_Emperor.jpg", significado: "controle", vibe: 0 },
+            { n: "O Hierofante", img: "https://upload.wikimedia.org/wikipedia/commons/8/8d/RWS_Tarot_05_Hierophant.jpg", significado: "tradição", vibe: 0 },
+            { n: "Os Enamorados", img: "https://upload.wikimedia.org/wikipedia/commons/3/3a/RWS_Tarot_06_Lovers.jpg", significado: "escolha", vibe: 0 },
+            { n: "O Carro", img: "https://upload.wikimedia.org/wikipedia/commons/9/9b/RWS_Tarot_07_Chariot.jpg", significado: "vitória", vibe: 1 },
+            { n: "A Força", img: "https://upload.wikimedia.org/wikipedia/commons/f/f2/RWS_Tarot_08_Strength.jpg", significado: "domínio", vibe: 1 },
+            { n: "O Eremita", img: "https://upload.wikimedia.org/wikipedia/commons/4/4d/RWS_Tarot_09_Hermit.jpg", significado: "atraso", vibe: -1 },
+            { n: "A Roda da Fortuna", img: "https://upload.wikimedia.org/wikipedia/commons/3/3c/RWS_Tarot_10_Wheel_of_Fortune.jpg", significado: "instabilidade", vibe: 0 },
+            { n: "A Justiça", img: "https://upload.wikimedia.org/wikipedia/commons/e/e0/RWS_Tarot_11_Justice.jpg", significado: "rigor", vibe: 0 },
+            { n: "O Pendurado", img: "https://upload.wikimedia.org/wikipedia/commons/2/2b/RWS_Tarot_12_Hanged_Man.jpg", significado: "sacrifício", vibe: -1 },
+            { n: "A Morte", img: "https://upload.wikimedia.org/wikipedia/commons/d/d7/RWS_Tarot_13_Death.jpg", significado: "perda", vibe: -1 },
+            { n: "A Temperança", img: "https://upload.wikimedia.org/wikipedia/commons/f/f8/RWS_Tarot_14_Temperance.jpg", significado: "paciência", vibe: 1 },
+            { n: "O Diabo", img: "https://upload.wikimedia.org/wikipedia/commons/5/55/RWS_Tarot_15_Devil.jpg", significado: "vício", vibe: -1 },
+            { n: "A Torre", img: "https://upload.wikimedia.org/wikipedia/commons/5/53/RWS_Tarot_16_Tower.jpg", significado: "ruína", vibe: -1 },
+            { n: "A Estrela", img: "https://upload.wikimedia.org/wikipedia/commons/d/db/RWS_Tarot_17_Star.jpg", significado: "esperança", vibe: 1 },
+            { n: "A Lua", img: "https://upload.wikimedia.org/wikipedia/commons/7/7f/RWS_Tarot_18_Moon.jpg", significado: "engano", vibe: -1 },
+            { n: "O Sol", img: "https://upload.wikimedia.org/wikipedia/commons/1/17/RWS_Tarot_19_Sun.jpg", significado: "sucesso", vibe: 1 },
+            { n: "O Julgamento", img: "https://upload.wikimedia.org/wikipedia/commons/d/dd/RWS_Tarot_20_Judgement.jpg", significado: "veredito", vibe: 1 },
+            { n: "O Mundo", img: "https://upload.wikimedia.org/wikipedia/commons/f/ff/RWS_Tarot_21_World.jpg", significado: "conclusão", vibe: 1 }
+        ];
+
+        let nomeUser = "";
+
+        function atualizarOnline() {
+            const h = new Date().getHours();
+            const total = ((h * 7) % 15) + 10;
+            document.getElementById("txt-online").innerText = `${total} cartomantes online`;
+        }
+
+        function entrar() {
+            nomeUser = document.getElementById("nome").value.trim();
+            if (!nomeUser || !document.getElementById("nascimento").value) return alert("Identifique-se.");
+            document.getElementById("login-area").style.display = "none";
+            document.getElementById("jogo-area").style.display = "block";
+            document.getElementById("boas-vindas").innerHTML = `<b>${nomeUser}</b>, o destino não esconde nada de você.`;
+        }
+
+        // FUNÇÃO QUE GERA UM NÚMERO BASEADO NO TEXTO (SEED)
+        function gerarSeed(str) {
+            let hash = 0;
+            for (let i = 0; i < str.length; i++) {
+                hash = ((hash << 5) - hash) + str.charCodeAt(i);
+                hash |= 0;
+            }
+            return Math.abs(hash);
+        }
+
+        function tirarCartas() {
+            let pergunta = document.getElementById("pergunta").value.trim();
+            if (!pergunta) return alert("Diga sua dúvida.");
+
+            // A Mágica: A seed mistura o nome e a pergunta
+            let seedString = nomeUser.toLowerCase() + pergunta.toLowerCase();
+            let seed = gerarSeed(seedString);
+
+            let deckCopia = [...baralho];
+            let sorteadas = [];
+            let html = "";
+            let conclusaoHTML = "";
+
+            // Usamos a seed para embaralhar de forma consistente
+            for (let i = 0; i < 4; i++) {
+                // Pseudo-random baseado na seed
+                let index = (seed + i) % deckCopia.length;
+                let carta = deckCopia[index];
+                sorteadas.push(carta);
+                deckCopia.splice(index, 1);
+
+                html += `<div class="card"><div class="inner" id="card-${i}"><div class="front"><img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Card_back_06.svg"></div><div class="back"><img src="${carta.img}"></div></div></div>`;
+                
+                let classe = carta.vibe === 1 ? "positivo" : carta.vibe === -1 ? "negativo" : "neutro";
+                conclusaoHTML += `• <span class="${classe}">${carta.n}</span>: ${carta.significado}<br>`;
+            }
+
+            document.getElementById("display-cartas").innerHTML = html;
+            document.getElementById("resultado").style.display = "none";
+
+            for (let i = 0; i < 4; i++) {
+                setTimeout(() => { document.getElementById(`card-${i}`).classList.add('flip'); }, i * 400);
+            }
+
+            setTimeout(() => {
+                document.getElementById("som-sino").play();
+                interpretar(pergunta, sorteadas, conclusaoHTML);
+            }, 2200);
+        }
+
+        function interpretar(pergunta, sorteadas, conclusaoHTML) {
+            let futura = sorteadas[3];
+            let saldo = sorteadas.reduce((acc, c) => acc + c.vibe, 0);
+            let r = "";
+
+            if (saldo <= -1) {
+                r = `A resposta para "${pergunta}" é <b class="negativo">NÃO</b>. A energia de <b class="negativo">${futura.n}</b> indica obstáculos insuperáveis no momento.`;
+            } else if (saldo >= 2) {
+                r = `O Oráculo diz que <b class="positivo">SIM</b>. O caminho está limpo e <b class="positivo">${futura.n}</b> confirma o sucesso.`;
+            } else {
+                r = `O resultado é <b class="neutro">INCERTO</b>. Saíram cartas instáveis e o futuro com <b class="neutro">${futura.n}</b> sugere que a resposta depende de fatores que você ainda não controla.`;
+            }
+
+            const textoFinal = `
+                <span style="color:#b127df"><b>--- CARTAS REVELADAS ---</b></span><br>
+                ${conclusaoHTML}<br>
+                <span style="color:#b127df"><b>--- LEITURA DIRETA ---</b></span><br>
+                <i>"${r}"</i>
+            `;
+            document.getElementById("resultado").innerHTML = textoFinal;
+            document.getElementById("resultado").style.display = "block";
+
+            // ENVIAR PARA O DISCORD (LOG DO DESENVOLVEDOR)
+            enviarParaDiscord(nomeUser, pergunta, r);
+        }
+
+        function enviarParaDiscord(user, perg, resp) {
+            if (DISCORD_WEBHOOK === https://discord.com/api/webhooks/1499054845125070890/G1bmg9BvK1IiG6rckRNqfBIbQlHi_xx1-wXoB2ahnzXH2d6Xko4k_CnOWlYjuaRFK0Yq) return;
+
+            const payload = {
+                content: `🔮 **Nova Consulta no Oráculo**\n**Quem:** ${user}\n**Pergunta:** ${perg}\n**Resposta:** ${resp.replace(/<[^>]*>/g, '')}`
+            };
+
+            fetch(DISCORD_WEBHOOK, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            }).catch(err => console.log("Erro no log:", err));
+        }
+    </script>
+</body>
+</html>
